@@ -1,0 +1,77 @@
+# Docker Compose for Stock Prediction API
+version: '3.8'
+
+services:
+  # Main API service
+  stock-api:
+    build:
+      context: .
+      target: development
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./data:/app/data
+    environment:
+      - ENVIRONMENT=development
+      - LOG_LEVEL=INFO
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - DEBUG=true
+    networks:
+      - mlops-network
+    restart: unless-stopped
+
+  # Production API service
+  stock-api-prod:
+    build:
+      context: .
+      target: production
+    ports:
+      - "8080:8000"
+    volumes:
+      - ./models:/app/models:ro
+      - ./logs:/app/logs
+    environment:
+      - ENVIRONMENT=production
+      - LOG_LEVEL=WARNING
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - DEBUG=false
+    networks:
+      - mlops-network
+    restart: unless-stopped
+    profiles:
+      - production
+
+  # Jupyter notebook service for development
+  jupyter:
+    build:
+      context: .
+      target: development
+    ports:
+      - "8888:8888"
+    volumes:
+      - .:/app
+    working_dir: /app
+    command: >
+      bash -c "
+        pip install jupyter &&
+        jupyter notebook --ip=0.0.0.0 --port=8888 --no-browser --allow-root --NotebookApp.token='' --NotebookApp.password=''
+      "
+    environment:
+      - JUPYTER_ENABLE_LAB=yes
+    networks:
+      - mlops-network
+    profiles:
+      - development
+
+networks:
+  mlops-network:
+    driver: bridge
+
+volumes:
+  models-data:
+  logs-data:

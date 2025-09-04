@@ -1,0 +1,40 @@
+{
+  "test_regression": {
+    "model_path": "models/test_regression.joblib",
+    "metrics": {
+      "test_r2": 0.1
+    },
+    "registered_at": "2025-09-04T13:11:09.393173",
+    "metadata": {}
+  },
+  "regression_api": {
+    "model_path": "models/best_regression_model.joblib",
+    "metrics": {
+      "train_mse": 6.676975987544228e-05,
+      "test_mse": 0.0004564405151075951,
+      "train_mae": 0.005286855481091001,
+      "test_mae": 0.013442540989960585,
+      "train_r2": 0.8616782360838827,
+      "test_r2": 0.0296779344800826
+    },
+    "registered_at": "2025-09-04T14:11:48.376445",
+    "metadata": {
+      "trained_at": "2025-09-04T14:11:48.376445",
+      "data_period": "1y"
+    }
+  },
+  "classification_api": {
+    "model_path": "models/best_classification_model.joblib",
+    "metrics": {
+      "train_accuracy": 1.0,
+      "test_accuracy": 0.5520304568527918,
+      "train_score": 1.0,
+      "test_score": 0.5520304568527918
+    },
+    "registered_at": "2025-09-04T14:11:48.386827",
+    "metadata": {
+      "trained_at": "2025-09-04T14:11:48.386827",
+      "data_period": "1y"
+    }
+  }
+}

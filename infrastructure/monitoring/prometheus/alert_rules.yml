@@ -1,0 +1,79 @@
+# Prometheus alert rules for MLOps Stock Prediction
+groups:
+  - name: mlops_stock_prediction
+    rules:
+      # API Health Alerts
+      - alert: APIDown
+        expr: ml_api_health_status == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Stock Prediction API is down"
+          description: "The stock prediction API has been down for more than 5 minutes"
+
+      - alert: HighAPILatency
+        expr: histogram_quantile(0.95, ml_prediction_duration_seconds_bucket) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High API prediction latency"
+          description: "95th percentile prediction latency is {{ $value }} seconds"
+
+      # Model Performance Alerts
+      - alert: LowModelAccuracy
+        expr: ml_model_accuracy{metric="r2"} < 0.01
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Model accuracy is low"
+          description: "Model R² score is {{ $value }}, below acceptable threshold"
+
+      - alert: DataDriftDetected
+        expr: ml_data_drift_score > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Data drift detected"
+          description: "Data drift score is {{ $value }}, indicating significant drift"
+
+      # System Resource Alerts
+      - alert: HighCPUUsage
+        expr: 100 - (avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage"
+          description: "CPU usage is above 80% for more than 5 minutes"
+
+      - alert: HighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is above 85% for more than 5 minutes"
+
+      # Prediction Volume Alerts
+      - alert: LowPredictionVolume
+        expr: rate(ml_predictions_total[5m]) < 0.1
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "Low prediction volume"
+          description: "Prediction rate is {{ $value }} per second, unusually low"
+
+      - alert: PredictionErrors
+        expr: rate(ml_prediction_errors_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High prediction error rate"
+          description: "Prediction error rate is {{ $value }} per second"

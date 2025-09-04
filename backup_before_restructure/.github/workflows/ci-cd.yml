@@ -1,0 +1,276 @@
+name: MLOps Stock Prediction CI/CD
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  PYTHON_VERSION: '3.10'
+  
+jobs:
+  # Job 1: Code Quality and Linting
+  code-quality:
+    runs-on: ubuntu-latest
+    name: Code Quality & Linting
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+    
+    - name: Cache pip dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install black flake8 isort mypy
+        pip install -r requirements.txt
+    
+    - name: Run Black (Code Formatting)
+      run: |
+        black --check --diff src/ tests/ --line-length 100
+    
+    - name: Run isort (Import Sorting)
+      run: |
+        isort --check-only --diff src/ tests/
+    
+    - name: Run Flake8 (Linting)
+      run: |
+        flake8 src/ tests/ --max-line-length=100 --ignore=E203,W503
+    
+    - name: Run MyPy (Type Checking)
+      run: |
+        mypy src/ --ignore-missing-imports --no-strict-optional
+      continue-on-error: true  # Don't fail on type errors initially
+
+  # Job 2: Unit and Integration Tests
+  test:
+    runs-on: ubuntu-latest
+    name: Unit & Integration Tests
+    needs: code-quality
+    
+    strategy:
+      matrix:
+        python-version: ['3.9', '3.10', '3.11']
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ matrix.python-version }}
+    
+    - name: Cache pip dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('**/requirements.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-${{ matrix.python-version }}-
+          ${{ runner.os }}-pip-
+    
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install pytest pytest-cov pytest-mock httpx
+        pip install -r requirements.txt
+    
+    - name: Create test directories
+      run: |
+        mkdir -p models logs data
+    
+    - name: Run Unit Tests
+      run: |
+        pytest tests/ -v --tb=short --cov=src --cov-report=xml --cov-report=html --cov-report=term-missing
+    
+    - name: Upload Coverage to Codecov
+      uses: codecov/codecov-action@v3
+      with:
+        file: ./coverage.xml
+        flags: unittests
+        name: codecov-umbrella
+        fail_ci_if_error: false
+    
+    - name: Upload Coverage Reports
+      uses: actions/upload-artifact@v3
+      with:
+        name: coverage-report-${{ matrix.python-version }}
+        path: htmlcov/
+
+  # Job 3: Security Scanning
+  security:
+    runs-on: ubuntu-latest
+    name: Security Scanning
+    needs: code-quality
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+    
+    - name: Install security tools
+      run: |
+        python -m pip install --upgrade pip
+        pip install safety bandit
+        pip install -r requirements.txt
+    
+    - name: Run Safety (Dependency Vulnerability Check)
+      run: |
+        safety check --json --output safety-report.json || true
+    
+    - name: Run Bandit (Security Linting)
+      run: |
+        bandit -r src/ -f json -o bandit-report.json || true
+    
+    - name: Upload Security Reports
+      uses: actions/upload-artifact@v3
+      with:
+        name: security-reports
+        path: |
+          safety-report.json
+          bandit-report.json
+
+  # Job 4: Build and Test Docker Image
+  docker-build:
+    runs-on: ubuntu-latest
+    name: Docker Build & Test
+    needs: [test, security]
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+    
+    - name: Build Development Image
+      run: |
+        docker build --target development -t mlops-stock-api:dev .
+    
+    - name: Build Production Image
+      run: |
+        docker build --target production -t mlops-stock-api:prod .
+    
+    - name: Test Docker Image
+      run: |
+        # Test that the image can start
+        docker run --rm -d --name test-api -p 8000:8000 mlops-stock-api:prod &
+        sleep 30
+        
+        # Test health endpoint
+        curl -f http://localhost:8000/health || exit 1
+        
+        # Cleanup
+        docker stop test-api
+
+  # Job 5: Deploy to Staging (Render)
+  deploy-staging:
+    runs-on: ubuntu-latest
+    name: Deploy to Staging
+    needs: [test, docker-build]
+    if: github.ref == 'refs/heads/develop'
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Deploy to Render (Staging)
+      env:
+        RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        RENDER_SERVICE_ID: ${{ secrets.RENDER_STAGING_SERVICE_ID }}
+      run: |
+        echo "Deploying to staging environment..."
+        # Add Render deployment script here
+        curl -X POST \
+          -H "Authorization: Bearer $RENDER_API_KEY" \
+          -H "Content-Type: application/json" \
+          "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys" \
+          -d '{"clearCache": false}' || echo "Deployment triggered"
+
+  # Job 6: Deploy to Production (Render)
+  deploy-production:
+    runs-on: ubuntu-latest
+    name: Deploy to Production
+    needs: [test, docker-build]
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Deploy to Render (Production)
+      env:
+        RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+        RENDER_SERVICE_ID: ${{ secrets.RENDER_PRODUCTION_SERVICE_ID }}
+      run: |
+        echo "Deploying to production environment..."
+        curl -X POST \
+          -H "Authorization: Bearer $RENDER_API_KEY" \
+          -H "Content-Type: application/json" \
+          "https://api.render.com/v1/services/$RENDER_SERVICE_ID/deploys" \
+          -d '{"clearCache": false}' || echo "Production deployment triggered"
+    
+    - name: Run Smoke Tests
+      run: |
+        echo "Running post-deployment smoke tests..."
+        # Add smoke tests here
+        sleep 60  # Wait for deployment
+        # curl -f https://your-production-url.com/health
+
+  # Job 7: Performance Testing
+  performance:
+    runs-on: ubuntu-latest
+    name: Performance Testing
+    needs: deploy-staging
+    if: github.ref == 'refs/heads/develop'
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ env.PYTHON_VERSION }}
+    
+    - name: Install performance testing tools
+      run: |
+        pip install locust requests
+    
+    - name: Run Load Tests
+      run: |
+        echo "Running performance tests..."
+        # Add load testing script here
+        # locust -f tests/performance/locustfile.py --headless -u 10 -r 2 -t 60s --host=https://your-staging-url.com
+
+  # Job 8: Notification
+  notify:
+    runs-on: ubuntu-latest
+    name: Notification
+    needs: [deploy-production, deploy-staging]
+    if: always()
+    
+    steps:
+    - name: Notify Success
+      if: ${{ needs.deploy-production.result == 'success' || needs.deploy-staging.result == 'success' }}
+      run: |
+        echo "✅ Deployment successful!"
+        # Add notification logic (Slack, email, etc.)
+    
+    - name: Notify Failure
+      if: ${{ needs.deploy-production.result == 'failure' || needs.deploy-staging.result == 'failure' }}
+      run: |
+        echo "❌ Deployment failed!"
+        # Add failure notification logic

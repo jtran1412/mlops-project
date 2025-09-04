@@ -1,0 +1,24 @@
+# Render deployment configuration for Stock Prediction API
+services:
+  - type: web
+    name: stock-prediction-api
+    env: python
+    plan: free  # Change to 'starter' or higher for production
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn src.api.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: DEBUG
+        value: false
+      - key: PYTHONPATH
+        value: /opt/render/project/src
+    healthCheckPath: /health
+    disk:
+      name: models-disk
+      mountPath: /opt/render/project/src/models
+      sizeGB: 1
